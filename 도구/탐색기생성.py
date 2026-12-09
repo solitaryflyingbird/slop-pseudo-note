@@ -40,7 +40,7 @@ def model(g, an):
     name = os.path.basename(g["root"].rstrip("/"))
     return {"game": A.nfc(name), "stamp": A.stamp(g), "made": time.strftime("%Y-%m-%d %H:%M"),
             "files": files, "addrs": addrs, "probs": an["problems"], "cycles": an["cycles"],
-            "notes": g["notes"], "chg": {}}, imgs
+            "notes": g["notes"], "links": an["links"], "chg": {}}, imgs
 
 
 def snapshot(g):

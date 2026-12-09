@@ -164,6 +164,38 @@ const ok = (name, cond, detail) => { if (cond) pass++; else { fail++; console.lo
     ok("편집: 오류 없음", !errs.length, errs);
     await p.close();
   }
+  // 5) 열연결 — 열 머리 표시 · 열 → 행 · 행 → 열로 쓰는 곳 · 깨진 열연결
+  {
+    const G2 = path.join(T, "열 게임"), bom = "﻿";
+    const wf = (p, s) => { fs.mkdirSync(path.dirname(path.join(G2, p)), { recursive: true }); fs.writeFileSync(path.join(G2, p), bom + s); };
+    wf("상태/능력치.csv", "id,이름\n학력,학력\n체력,체력\n");
+    wf("상태/활동.csv", "id,이름,학력,체력,매력\n학원,입시 학원,+5,-2,\n");
+    wf("열연결.csv", "표,열,id 표\n@상태/활동.csv,학력; 체력; 매력,@상태/능력치.csv\n");
+    execFileSync("python3", [path.join(ROOT, "도구/탐색기생성.py"), G2], { stdio: "pipe" });
+    const p = await b.newPage(); const errs = [];
+    p.on("pageerror", e => errs.push(e.message.split("\n")[0]));
+    await p.setViewport({ width: 1280, height: 900 });
+    await p.goto("file://" + path.join(G2, "탐색기/index.html")); await new Promise(r => setTimeout(r, 300));
+    const click = (sel, text) => p.evaluate((sel, text) => { const e = [...document.querySelectorAll(sel)].find(x => !text || x.textContent.includes(text)); if (!e) return false; e.click(); return true; }, sel, text);
+    await click(".files .t-item", "활동.csv");
+    ok("열연결: 머리 표시 · 깨진 열", await p.evaluate(() => { const th = [...document.querySelectorAll(".sheet th")]; const by = n => th.find(x => x.textContent.startsWith(n)); return by("학력").classList.contains("lk") && !by("학력").classList.contains("bad") && by("매력").classList.contains("bad") && !by("이름").classList.contains("lk"); }));
+    await click(".sheet th button", "학력");
+    ok("열연결: 열 검사기에 행", await p.evaluate(() => !!document.querySelector("#insp .src") && document.querySelector("#insp .src").textContent.includes("능력치.csv#학력")));
+    await click("#insp .src", "능력치.csv#학력");
+    ok("열연결: 열 → 그 행", await p.evaluate(() => document.querySelector("#insp h2").textContent.startsWith("학력")));
+    ok("열연결: 행에 열로 쓰는 곳", await p.evaluate(() => [...document.querySelectorAll("#insp [data-cp]")].some(x => x.textContent.includes("활동.csv · 학력 열"))));
+    await click("#insp [data-cp]");
+    ok("열연결: 열로 쓰는 곳 → 열 검사기(같은 표면 정렬)", await p.evaluate(() => document.querySelector("#insp h2").textContent === "학력 열" && !document.querySelector("#insp .go") && !!document.querySelector("#insp [data-sort]")));
+    await click(".files .t-item", "능력치.csv"); await click(".sheet .rid", "체력"); await click("#insp [data-cp]");
+    ok("열연결: 다른 표의 열 검사기 → 가기 단추", await p.evaluate(() => document.querySelector("#insp h2").textContent === "체력 열" && !!document.querySelector("#insp .go") && !document.querySelector("#insp [data-sort]")));
+    await click("#insp .go");
+    ok("열연결: 가기 → 활동 표", await p.evaluate(() => document.querySelector(".where b").textContent.includes("활동.csv")));
+    await click(".sheet th button", "매력");
+    ok("열연결: 깨진 열 알림", await p.evaluate(() => document.querySelector("#insp .err") && document.querySelector("#insp .err").textContent.includes("「매력」 행이 없어요")));
+    ok("열연결: 점검에 깨짐", await p.evaluate(() => document.getElementById("pbtn").classList.contains("bad")));
+    ok("열연결: 오류 없음", !errs.length, errs);
+    await p.close();
+  }
   await b.close();
   console.log(`\n${pass} 통과 · ${fail} 실패   (임시 폴더 ${T})`);
   process.exit(fail ? 1 : 0);

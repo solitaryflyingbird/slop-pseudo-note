@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 """이름바꾸기 — 파일 이름이나 행 id 를 바꾸고, 그걸 가리키는 주소 · 딸린 소속 폴더 · 주석을 전부 같이 고친다.
+열연결.csv 에서 그 행을 열 이름으로 쓰는 표가 있으면, 그 표의 열 이름 · 그 열을 가리키는 주소 · 열연결도 같이 바꾼다.
 
     python3 도구/이름바꾸기.py "<게임>" 상태/장비.csv 상태/무기.csv        파일 (딸린 폴더 상태/장비/ 도 상태/무기/ 로)
     python3 도구/이름바꾸기.py "<게임>" 상태/장비.csv#검01 검01a            행 id (딸린 폴더 상태/장비/검01/ 도)
@@ -21,7 +22,7 @@ def main():
     g = A.load(args[0])
     root, F = g["root"], g["files"]
     old, new = A.nfc(args[1].lstrip("@")), A.nfc(args[2].lstrip("@"))
-    moves, idchg = [], None
+    moves, idchg, colchg = [], None, {}
     if "#" in old:                                     # 행 id
         T, a = old.split("#", 1)
         b = new
@@ -43,6 +44,23 @@ def main():
                 return own_new + path[len(own_old):], frag
             return None
         idchg = (T, a, b)
+        for L in g["links"]:                           # 이 행을 열 이름으로 쓰는 표
+            t = L["table"]
+            if L["id"] == T and a in L["cols"] and t in F and F[t]["kind"] == "table" and a in F[t]["cols"]:
+                if b in F[t]["cols"]:
+                    sys.exit("%s 에 「%s」 열이 이미 있어요 — 열연결 때문에 열 이름도 바뀌어야 해요" % (t, b))
+                colchg[t] = (a, b)
+        id_fn = fn
+
+        def fn(path, frag):
+            r = id_fn(path, frag)
+            if r:
+                path, frag = r
+            if path in colchg and "." in frag:
+                rid, col = frag.split(".", 1)
+                if col == colchg[path][0]:
+                    return path, rid + "." + colchg[path][1]
+            return r
         if os.path.isdir(os.path.join(root, own_old)):
             moves.append((own_old, own_new))
     else:                                              # 파일
@@ -78,6 +96,11 @@ def main():
                 c2 = A.rewrite_cell(c, fn)
                 if c2 != c:
                     r[j] = c2; ch += 1
+        if p in colchg and rows:
+            a0, b0 = colchg[p]
+            for j, c in enumerate(rows[0]):
+                if A.nfc(c.strip()) == a0:
+                    rows[0][j] = b0; ch += 1
         if idchg and p == idchg[0]:
             for r in rows[1:]:
                 if r and A.nfc(r[0].strip()) == idchg[1]:
@@ -96,16 +119,39 @@ def main():
                     r[0] = "@" + res[0] + ("#" + res[1] if res[1] else ""); nch += 1
         if nch:
             print("  %s — 주석 %d" % (A.NOTES, nch))
+    lfull, lrows, lch = os.path.join(root, A.LINKS), None, 0
+    if os.path.exists(lfull):
+        lrows = A.read_raw(lfull)
+        for r in lrows[1:]:
+            if len(r) < 3:
+                continue
+            for k in (0, 2):                           # 표 · id 표 주소
+                if r[k].strip().startswith("@"):
+                    path, _, frag = A.note_key(r[k]).partition("#")
+                    res = fn(path, frag)
+                    if res and res[0] != path:
+                        r[k] = "@" + res[0]; lch += 1
+            t = A.note_key(r[0]).partition("#")[0]
+            if t in colchg:                            # 열 이름들
+                cols = [c.strip() for c in r[1].split(";")]
+                if colchg[t][0] in cols:
+                    r[1] = "; ".join(colchg[t][1] if c == colchg[t][0] else c for c in cols if c); lch += 1
+        if lch:
+            print("  %s — %d" % (A.LINKS, lch))
     for s, d in moves:
         print("  옮김 %s → %s" % (s, d))
-    print("%s → %s : 칸 %d · 주석 %d · 옮김 %d" % (old, new, n, nch, len(moves)))
+    for t, (a0, b0) in colchg.items():
+        print("  열 이름 %s : %s → %s (열연결)" % (t, a0, b0))
+    print("%s → %s : 칸 %d · 주석 %d · 열연결 %d · 옮김 %d" % (old, new, n, nch, lch, len(moves)))
     if dry:
         print("(미리보기 — 아무것도 안 썼어요)"); return
-    print("백업: " + A.backup(root, list(writes) + ([A.NOTES] if nch else []) + [s for s, _ in moves], "이름바꾸기 전"))
+    print("백업: " + A.backup(root, list(writes) + ([A.NOTES] if nch else []) + ([A.LINKS] if lch else []) + [s for s, _ in moves], "이름바꾸기 전"))
     for p, rows in writes.items():
         A.write_raw(os.path.join(root, p), rows)
     if nch:
         A.write_raw(nfull, nrows)
+    if lch:
+        A.write_raw(lfull, lrows)
     for s, d in moves:
         dst = os.path.join(root, d); os.makedirs(os.path.dirname(dst) or root, exist_ok=True)
         os.rename(os.path.join(root, s), dst)

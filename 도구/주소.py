@@ -24,6 +24,7 @@ sys.setrecursionlimit(20000)   # 순환 찾기(깊이 우선)가 긴 참조 사�
 
 RESERVED = {"탐색기", "쓰레기통", "판본"}
 NOTES = "주석.csv"          # 게임 폴더 맨 위. 주소 · 글 — 칸 · 행 · 열 · 표에 남는 주석(기획 의도 · 설명)
+LINKS = "열연결.csv"        # 게임 폴더 맨 위. 표 · 열 · id 표 — 「이 표의 이 열들은 저 표의 행 id 다」
 IMG = {".png", ".jpg", ".jpeg", ".gif", ".webp"}
 _STOP = r"\s;,()<>\"'「」『』"
 ADDR = re.compile(r"@@|@([^%s#]+)(?:#([^%s]+))?" % (_STOP, _STOP))
@@ -75,8 +76,8 @@ def load(root):
                 continue
             p = (rel + "/" if rel else "") + nfc(fn)
             full, ext = os.path.join(dp, fn), os.path.splitext(fn)[1].lower()
-            if p == NOTES:
-                continue                               # 주석은 자료가 아니다 — read_notes 가 따로 읽는다
+            if p in (NOTES, LINKS):
+                continue                               # 주석 · 열연결은 자료가 아니다 — 따로 읽는다
             if ext == ".csv":
                 files[p] = read_csv(full)
             elif ext == ".json":
@@ -87,7 +88,7 @@ def load(root):
                 other.append(p)
                 continue
             files[p]["full"] = full
-    return {"root": root, "files": dict(sorted(files.items())), "other": other, "notes": read_notes(root)}
+    return {"root": root, "files": dict(sorted(files.items())), "other": other, "notes": read_notes(root), "links": read_links(root)}
 
 
 def read_notes(root):
@@ -100,6 +101,49 @@ def read_notes(root):
         if r and r[0].strip().startswith("@") and len(r) > 1 and r[1].strip():
             out[note_key(r[0].strip())] = r[1].strip()
     return out
+
+
+def read_links(root):
+    """열연결.csv → [{line, table, cols, id}]. 첫 열 표 주소, 둘째 열 열 이름들(; 로 잇기), 셋째 열 id 표 주소.
+    예: @상태/활동.csv , 돈; 학력; 체력 , @상태/능력치.csv — 활동.csv 의 그 열 이름들은 능력치.csv 의 행 id 다."""
+    full = os.path.join(root, LINKS)
+    if not os.path.exists(full):
+        return []
+    out = []
+    for n, r in enumerate(read_raw(full)[1:], 2):
+        if not r or not any(c.strip() for c in r):
+            continue
+        r = (r + ["", "", ""])[:3]
+        out.append({"line": n, "table": note_key(r[0]), "id": note_key(r[2]),
+                    "cols": [nfc(c.strip()) for c in r[1].split(";") if c.strip()]})
+    return out
+
+
+def col_links(g):
+    """열연결 → ({표: {열: [id 표, 행이 있나]}}, 문제 목록). 표 · 열이 실제로 있는 것만 색인에 넣는다."""
+    F, idx, out = g["files"], {}, []
+    add = lambda lv, msg: out.append({"level": lv, "msg": "%s — %s" % (LINKS, msg), "at": None})
+    for L in g.get("links", []):
+        t, i, where = L["table"], L["id"], "%d행" % L["line"]
+        bad = False
+        for p, what in ((t, "표"), (i, "id 표")):
+            if not p or p not in F or F[p]["kind"] != "table":
+                add("깨짐", "%s: %s 「%s」 가 없어요(표 주소를 @경로.csv 로 적어요)" % (where, what, p)); bad = True
+        if not L["cols"]:
+            add("주의", "%s: 열을 적지 않았어요" % where)
+        if bad:
+            continue
+        ids = {r[0] for r in F[i]["rows"] if r}
+        for c in L["cols"]:
+            if c not in F[t]["cols"]:
+                add("깨짐", "%s: %s 에 「%s」 열이 없어요" % (where, t, c)); continue
+            if c in idx.get(t, {}):
+                add("주의", "%s: %s 「%s」 열을 두 번 적었어요" % (where, t, c)); continue
+            okr = c in ids
+            if not okr:
+                add("깨짐", "%s: %s 「%s」 열 — %s 에 「%s」 행이 없어요" % (where, t, c, i, c))
+            idx.setdefault(t, {})[c] = [i, okr]
+    return idx, out
 
 
 def note_key(addr):
@@ -116,9 +160,10 @@ def stamp(g):
     h = hashlib.sha1()
     for p, f in g["files"].items():
         h.update(p.encode()); h.update(open(f["full"], "rb").read())
-    nf = os.path.join(g["root"], NOTES)
-    if os.path.exists(nf):
-        h.update(open(nf, "rb").read())
+    for name in (NOTES, LINKS):
+        nf = os.path.join(g["root"], name)
+        if os.path.exists(nf):
+            h.update(open(nf, "rb").read())
     return h.hexdigest()[:6]
 
 
@@ -336,7 +381,9 @@ def analyze(g):
             out.append(orow)
         cells[p] = out
     owners = {p: owner_of(g, p) for p in F}
-    return {"addrs": addrs, "cells": cells, "owners": owners, "problems": problems(g, addrs, owners), "cycles": cycles(addrs)}
+    links, lprobs = col_links(g)
+    return {"addrs": addrs, "cells": cells, "owners": owners, "problems": problems(g, addrs, owners) + lprobs,
+            "cycles": cycles(addrs), "links": links}
 
 
 EXCEL_ID = re.compile(r"^\d(\.\d+)?E\+\d+$|^\d{4}-\d{2}-\d{2}$|^\d{1,2}월 \d{1,2}일$")

@@ -142,6 +142,8 @@ ul.probs li.lv-깨짐 { border-color: var(--bad) } ul.probs li.lv-주의 { borde
 .sheet tr.del td { opacity: .5; text-decoration: line-through }
 .sheet tr.add td { box-shadow: inset 0 0 0 1px var(--addr); border-style: dashed; color: var(--addr) }
 .sheet th .sb { margin-left: 4px; opacity: .55 }
+.sheet th.lk > button:first-child { color: var(--addr); text-decoration: underline dotted; text-underline-offset: 3px }
+.sheet th.lk.bad > button:first-child { color: var(--bad); text-decoration: underline wavy }
 .t-item .dot { width: 7px; height: 7px; border-radius: 50%; background: var(--addr); flex: none }
 .t-item .dot.sent { background: var(--fn) } .t-item .dot.chg { background: none; border: 2px solid var(--fn) }
 .edbox { display: grid; gap: 8px; border-top: 1px dashed var(--line); padding-top: 10px }
@@ -208,6 +210,11 @@ A.forEach((a, i) => {
 const cellText = c => typeof c === "string" ? c : c.t.map(x => typeof x === "number" ? A[x].raw : x).join("");
 const rowIndex = (p, id) => F[p] && F[p].k === "table" ? F[p].rows.findIndex(r => cellText(r[0]) === id) : -1;
 const nLevel = lv => D.probs.filter(x => x.level === lv).length;
+// 열연결 — {표: {열: [id 표, 행이 있나]}}. 거꾸로: {id 표: {행 id: [그 이름의 열을 둔 표]}}
+const LK = D.links || {}, LKREV = {};
+Object.keys(LK).forEach(t => Object.keys(LK[t]).forEach(c => { const [i, okr] = LK[t][c]; if (okr) { const m = LKREV[i] = LKREV[i] || {}; (m[c] = m[c] || []).push(t); } }));
+const lkOf = (p, c) => (LK[p] && LK[p][c]) || null;
+const lkCls = (p, c) => { const L = lkOf(p, c); return L ? (L[1] ? " lk" : " lk bad") : ""; };
 
 // ── 대상 열쇠 (주소에서 @ 를 뗀 것) ─────────────────────
 //   표 p · 열 p#*.열 · 행 p#id · 칸 p#id.열 · 게임 ""
@@ -291,7 +298,7 @@ function tableHtml(p, hl) {
   const adds = e ? e.add : [];
   $("cnt").textContent = `${idx.length}${q ? " / " + f.rows.length : ""}행` + (adds.length ? ` + 새 ${adds.length}` : "");
   const sent = sentOf(p) ? " sent" : "";
-  const head = `<thead><tr>${f.cols.map((c, j) => `<th scope="col" class="${marks(kCol(p, c)).trim()}"><button type="button" data-col="${j}" title="열 보기">${esc(c)}</button><button type="button" class="sb" data-sort="${j}" aria-label="${esc(c)} 정렬">${VIEW.sort && VIEW.sort[0] === j ? (VIEW.sort[1] > 0 ? "▲" : "▼") : "↕"}</button></th>`).join("")}</tr></thead>`;
+  const head = `<thead><tr>${f.cols.map((c, j) => `<th scope="col" class="${(marks(kCol(p, c)) + lkCls(p, c)).trim()}"><button type="button" data-col="${j}" title="${lkOf(p, c) ? "열 보기 · " + esc(lkOf(p, c)[0]) + " 의 행" : "열 보기"}">${esc(c)}</button><button type="button" class="sb" data-sort="${j}" aria-label="${esc(c)} 정렬">${VIEW.sort && VIEW.sort[0] === j ? (VIEW.sort[1] > 0 ? "▲" : "▼") : "↕"}</button></th>`).join("")}</tr></thead>`;
   const body = shown.map(i => { const r = f.rows[i], id = cellText(r[0]), del = e && e.del.includes(id);
     return `<tr class="${hl && id === hl ? "hit" : ""}${del ? " del" : ""}${chgRow(p, id) ? " chg" : ""}">` + r.map((c, j) => {
       if (j === 0) return `<td class="${marks(kRow(p, id)).trim()}"><button type="button" class="rid" data-row="${i}" title="이 행 펼치기">${esc(id) || "(빈 id)"}</button></td>`;
@@ -327,6 +334,7 @@ function listSec(title, items, none) {
   return `<div class="sec"><div class="lab">${title} ${items.length}</div><div class="srcs">${items.slice(0, 60).join("")}${items.length > 60 ? `<span class="dim">… ${items.length - 60}개 더</span>` : ""}</div></div>`;
 }
 const refsHtml = (p, rid) => listSec("가리키는 곳", (REF[p] || []).filter(i => !rid || A[i].r === rid).map(i => srcBtn(A[i].s)), "없음");
+const colUseHtml = (p, id) => listSec("열로 쓰는 곳 (열연결)", ((LKREV[p] || {})[id] || []).map(t => `<button type="button" class="src" data-cp="${esc(t)}" data-cc="${esc(id)}">${esc(longName(t))} · ${esc(id)} 열</button>`));
 const phHtml = p => listSec("자리표시자로 쓰는 곳", (PH[p] || []).map(i => srcBtn(A[i].s)));
 const kidsHtml = (p, rid) => listSec("딸린 파일 (소속)", (KIDS[p] || []).filter(x => (own(x).r || null) === (rid || null)).map(x => `<button type="button" class="src kid" data-go="${esc(x)}">${esc(short(x))}</button>`));
 // 편집 칸: 값(칸만) · 메모 · 주석. 읽기 전용이면 남은 주석만 보인다.
@@ -357,14 +365,16 @@ function rowHtml(p, ri, col) {
     `<dl class="kv">${f.cols.map((c, j) => { const dv = j ? cellDraft(p, id, c) : undefined;
       return `<dt${c === col ? ' class="hit"' : ""}>${esc(c)}</dt><dd${c === col ? ' class="hit"' : ""}>${dv !== undefined ? `<span class="was">${esc(cellText(r[j]))}</span> → ${esc(dv)}` : cellHtml(r[j]) || '<span class="dim">—</span>'}</dd>`; }).join("")}</dl>` +
     (col ? edbox(kCell(p, id, col), { val: [id, col, cellText(r[f.cols.indexOf(col)])], isId: f.cols.indexOf(col) === 0 }) + `<div class="lab">행 · ${esc(id)}</div>` : "") +
-    edbox(kRow(p, id), { row: id }) + refsHtml(p, id) + kidsHtml(p, id);
+    edbox(kRow(p, id), { row: id }) + refsHtml(p, id) + colUseHtml(p, id) + kidsHtml(p, id);
 }
 function colHtml(p, j) {
   const f = F[p], c = f.cols[j], vals = f.rows.map(r => cellText(r[j])), filled = vals.filter(v => v !== "");
   const nums = filled.filter(v => !isNaN(+v)).map(Number);
   const st = nums.length === filled.length && nums.length ? `숫자 · 최소 ${Math.min(...nums)} · 최대 ${Math.max(...nums)}` : `서로 다른 값 ${new Set(filled).size}`;
+  const L = lkOf(p, c), here = p === cur().p;
+  const lk = L ? `<div class="sec"><div class="lab">이 열은 행이에요 (열연결)</div>${L[1] ? `<div class="srcs">${srcBtn([L[0], c])}</div>` : `<p class="err">${esc(L[0])} 에 「${esc(c)}」 행이 없어요</p>`}</div>` : "";
   return head(c + " 열", `${p} · 채운 칸 ${filled.length}/${vals.length} · ${st}`) +
-    `<div class="acts"><button type="button" class="mini" data-sort="${j}">정렬 ↕</button></div>` + edbox(kCol(p, c));
+    (here ? `<div class="acts"><button type="button" class="mini" data-sort="${j}">정렬 ↕</button></div>` : goBtn(p)) + lk + edbox(kCol(p, c));
 }
 function fileHtml(p) {
   const f = F[p], o = own(p);
@@ -524,6 +534,7 @@ document.addEventListener("click", e => {
   else if (d.go != null) go({ p: d.go || null, hl: d.hl || null, insp: null });
   else if (d.a != null) go({ p: c.p, hl: c.hl, insp: { k: "a", i: +d.a } });
   else if (d.sp != null) { const ri = rowIndex(d.sp, d.sr); if (ri >= 0) go({ p: c.p, hl: c.hl, insp: { k: "row", p: d.sp, ri, c: d.sc || null } }); }
+  else if (d.cp != null) { const j = F[d.cp] && F[d.cp].k === "table" ? F[d.cp].cols.indexOf(d.cc) : -1; if (j >= 0) go({ p: c.p, hl: c.hl, insp: { k: "col", p: d.cp, j } }); }
   else if (d.row != null) go({ p: c.p, hl: c.hl, insp: { k: "row", p: c.p, ri: +d.row } });
   else if (d.col != null) go({ p: c.p, hl: c.hl, insp: { k: "col", p: c.p, j: +d.col } });
   else if (d.sort != null) { const k = +d.sort; VIEW.sort = VIEW.sort && VIEW.sort[0] === k ? (VIEW.sort[1] > 0 ? [k, -1] : null) : [k, 1]; drawMain(false); }

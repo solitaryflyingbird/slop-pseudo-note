@@ -7,11 +7,13 @@
     <게임>/함수/함수.csv   상태를 바꾸는 규칙(입력 · 읽는 곳 · 바꾸는 곳 · 설명)
     <게임>/자료/    JSON
     <게임>/그림/    그림
+    <게임>/열연결.csv     표 · 열 · id 표 — 열 이름이 다른 표의 행 id 일 때(머리만)
 CSV 는 UTF-8(BOM) 으로 쓴다 — 엑셀에서 열어도 한글이 안 깨진다.
 """
 import csv, os, sys
 
 FN_COLS = ["id", "입력", "읽는 곳", "바꾸는 곳", "설명"]
+LINK_COLS = ["표", "열", "id 표"]
 
 
 def write_csv(path, rows):
@@ -28,8 +30,9 @@ def main():
     for d in ("상태", "함수", "자료", "그림"):
         os.makedirs(os.path.join(root, d), exist_ok=True)
     write_csv(os.path.join(root, "함수", "함수.csv"), [FN_COLS])
+    write_csv(os.path.join(root, "열연결.csv"), [LINK_COLS])
     print("새 게임: %s" % root)
-    print("  상태/ · 함수/함수.csv · 자료/ · 그림/")
+    print("  상태/ · 함수/함수.csv · 자료/ · 그림/ · 열연결.csv")
     print("표를 넣은 뒤: python3 도구/탐색기생성.py \"%s\"" % root)
 
 
