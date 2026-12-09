@@ -94,6 +94,8 @@ def main():
         check("그림", R("그림/에린.png")["kind"] == "image")
         check("그림에 #", not R("그림/에린.png", "x")["ok"])
         check("자리표시자", R("상태/인물.csv", "{인물}.장비")["ph"])
+        r = R("상태/인물.csv", "{활동")
+        check("닫히지 않은 자리표시자는 깨짐", not r["ok"] and not r["ph"] and "닫히지" in r["err"], r)
         # 소속
         o = A.owner_of(g, "상태/몬스터/슬라임/드롭.csv")
         check("행 소속", o and o["path"] == "상태/몬스터.csv" and o["row"] == "슬라임", o)

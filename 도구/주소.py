@@ -275,7 +275,10 @@ def parse_cell(text):
 def resolve(g, path, frag):
     """주소 하나를 푼다 → {ok, err, ph, kind, path, row, ri, col, label, value}."""
     r = {"ok": False, "err": None, "ph": False, "kind": None, "path": path, "row": None, "ri": -1, "col": None, "label": "", "value": None}
-    if "{" in path or "{" in frag:
+    if re.search(r"[{}]", path + frag):
+        if re.search(r"[{}]", re.sub(r"\{[^{}\s]+\}", "", path + "#" + frag)):
+            r["err"] = "자리표시자가 닫히지 않았어요 — { } 안에 빈칸 없이 써요(예: {활동_또는_알바})"
+            return r
         r.update(ph=True, ok=True, kind="ph")
         return r
     F = g["files"]
