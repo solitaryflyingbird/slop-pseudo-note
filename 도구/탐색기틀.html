@@ -1,0 +1,555 @@
+<title>%TITLE% 탐색기</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;600&family=IBM+Plex+Sans+KR:wght@400;500;700&display=swap">
+<!--
+  링크 탐색기 틀 (A안 — 시트 + 검사기). 탐색기생성.py 가 퍼센트로 감싼 두 자리(제목 · 자료)를 채운다.
+  짜임: 머리 → 탐색 막대(← 뒤로 · 앞으로 → · ↑ 위로 · 소속 경로) → [파일 나무 | 메인 표 | 검사기]
+  - 메인은 늘 표 하나. 열린 표를 탭으로 늘어놓지 않는다.
+  - ← → 는 방문 기록, ↑ 위로 · 위치 표시줄은 소속(폴더가 정한 부모 하나). 둘을 섞지 않는다.
+  - 주소 칩 · id · 가리키는 곳은 검사기에서 펼치고, 「이 표로 가기 ↗」로 그 표가 메인이 된다.
+  - 폰(폭 720 미만): 파일 나무는 숨기고(↑ 위로 끝의 파일 목록), 검사기는 아래에서 올라온다.
+  편집(2026-12-09): 칸 값 · 행 더하기 · 빼기 = 고침, Claude 에게 한 번 주는 지시 = 메모, 남는 설명 = 주석(주석.csv).
+  초안은 db 의 edits/ 에 파일마다 문서 하나(자동 저장). 「보내기」가 댓글 알림으로 Claude 를 깨우고, 받기.py 가 넣는다.
+  페이지는 파일을 쓰지 않는다 — 초안만 둔다. id 칸은 직접 못 고친다(이름바꾸기 메모로).
+  칠: 고친 칸(호박 테두리, 보낸 뒤 청록) · 메모(점) · 주석(모서리 세모) · 지난 발행 뒤 바뀐 칸(청록 바탕).
+-->
+<style>
+/* 설계 시트: 회청 바탕, 주소는 호박색, 자리표시자는 청록, 깨짐은 빨강 */
+:root {
+  --bg: #eef1f3; --panel: #f9fafb; --ink: #15202a; --muted: #5a6873; --line: #cbd3da; --soft: #e3e8ec;
+  --addr: #b85d06; --addr-bg: #fbecd9; --fn: #0d7366; --fn-bg: #dcf1ec; --bad: #c0392b; --bad-bg: #fbe3df; --warn: #8a6100;
+  --body: "IBM Plex Sans KR", "Apple SD Gothic Neo", "Noto Sans KR", system-ui, sans-serif;
+  --mono: "IBM Plex Mono", "IBM Plex Sans KR", ui-monospace, Menlo, monospace;
+}
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) {
+  --bg: #0f151b; --panel: #141c24; --ink: #e2e8ed; --muted: #93a2ad; --line: #26323d; --soft: #1b252f;
+  --addr: #f0a24a; --addr-bg: #3a2711; --fn: #4cc7b2; --fn-bg: #12302b; --bad: #ff7a6b; --bad-bg: #3b1b17; --warn: #e0b453; color-scheme: dark } }
+:root[data-theme="dark"] {
+  --bg: #0f151b; --panel: #141c24; --ink: #e2e8ed; --muted: #93a2ad; --line: #26323d; --soft: #1b252f;
+  --addr: #f0a24a; --addr-bg: #3a2711; --fn: #4cc7b2; --fn-bg: #12302b; --bad: #ff7a6b; --bad-bg: #3b1b17; --warn: #e0b453; color-scheme: dark }
+* { box-sizing: border-box }
+html, body { height: 100% }
+body { background: var(--bg); color: var(--ink); font: 400 15px/1.55 var(--body);
+  padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px)); padding-block: 0 }
+button { font: inherit; color: inherit }
+button:focus-visible, input:focus-visible { outline: 2px solid var(--addr); outline-offset: 1px }
+[hidden] { display: none !important }
+
+.app { height: 100%; max-width: 1600px; margin: 0 auto; display: grid; grid-template-rows: auto auto minmax(0, 1fr) auto }
+.top { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 12px; padding: 12px 0 6px }
+.top h1 { margin: 0; font: 700 1.12rem/1.3 var(--body) }
+.meta { font: .74rem/1.3 var(--mono); color: var(--muted) }
+.pbtn { margin-left: auto; font: 600 .76rem/1 var(--mono); padding: 6px 9px; border-radius: 4px; border: 1px solid var(--line); background: var(--panel); cursor: pointer; color: var(--muted) }
+.pbtn.bad { color: var(--bad); border-color: var(--bad); background: var(--bad-bg) }
+
+.navbar { display: flex; align-items: center; gap: 4px; padding: 6px 0; border-bottom: 1px solid var(--line); min-width: 0 }
+.nb { font: 600 .9rem/1 var(--body); min-width: 34px; height: 32px; padding: 0 9px; border: 1px solid var(--line); border-radius: 4px; background: var(--panel); cursor: pointer; flex: none }
+.nb.up { font-size: .8rem }
+.nb:disabled { color: var(--line); cursor: default }
+.where { display: flex; align-items: center; gap: 1px; min-width: 0; overflow-x: auto; white-space: nowrap; font: .8rem/1 var(--mono); color: var(--muted); margin-left: 6px; scrollbar-width: none }
+.where button { color: var(--addr); background: none; border: 0; padding: 6px 3px; cursor: pointer; font: inherit }
+.where b { color: var(--ink); padding: 6px 3px }
+.where .sep { opacity: .55 }
+
+.body { display: grid; grid-template-columns: 210px minmax(0, 1fr) 340px; min-height: 0 }
+.files { border-right: 1px solid var(--line); overflow: auto; padding: 8px 8px 16px 0 }
+.main { overflow: auto; min-width: 0; min-height: 0; position: relative }
+.insp { border-left: 1px solid var(--line); overflow: auto; padding: 12px 0 24px 14px; display: grid; align-content: start; gap: 12px; min-width: 0 }
+
+.grp { font: 600 .68rem/1 var(--mono); color: var(--muted); margin: 12px 6px 4px; letter-spacing: .03em }
+.grp:first-child { margin-top: 4px }
+.t-item { display: flex; justify-content: space-between; align-items: center; gap: 6px; width: 100%; text-align: left; font: .84rem/1.25 var(--body); padding: 7px 8px; border: 0; border-radius: 4px; background: none; cursor: pointer }
+.t-item:hover { background: var(--soft) }
+.t-item.on { background: var(--addr-bg) }
+.t-item small { color: var(--muted); font-size: .72rem }
+.t-item .kd { font: 600 .62rem/1 var(--mono); color: var(--muted); margin-left: 4px }
+.badge { font: 600 .66rem/1 var(--mono); color: var(--bad); background: var(--bad-bg); padding: 3px 6px; border-radius: 8px; flex: none }
+
+.tb { position: sticky; top: 0; z-index: 2; height: 44px; display: flex; align-items: center; gap: 8px; padding: 0 10px; background: var(--bg); border-bottom: 1px solid var(--line) }
+.tb input { font: .84rem/1 var(--body); padding: 7px 9px; border: 1px solid var(--line); border-radius: 4px; background: var(--panel); color: var(--ink); width: 14em; min-width: 0 }
+.tb .cnt { font: .74rem/1 var(--mono); color: var(--muted) }
+.tb .finfo { margin-left: auto; font: 500 .76rem/1 var(--body); color: var(--addr); background: none; border: 1px solid var(--line); border-radius: 4px; padding: 6px 8px; cursor: pointer }
+table.sheet { border-collapse: collapse; font-size: .84rem; min-width: 100% }
+.sheet th, .sheet td { border-bottom: 1px solid var(--line); padding: 7px 10px; text-align: left; vertical-align: top; white-space: nowrap; max-width: 28em }
+.sheet td.long { white-space: normal; min-width: 14em }
+.sheet th { position: sticky; top: 44px; z-index: 1; background: var(--soft); font: 600 .72rem/1.2 var(--mono); color: var(--muted) }
+.sheet th button { background: none; border: 0; padding: 0; cursor: pointer; font: inherit; color: inherit }
+.sheet tr.hit td { background: var(--addr-bg) }
+.rid { font: 600 .82rem/1.2 var(--mono); background: none; border: 0; padding: 0; cursor: pointer; color: var(--ink); text-decoration: underline dotted var(--line); text-underline-offset: 3px }
+.more { margin: 10px; font: 500 .8rem/1 var(--body); padding: 8px 12px; border: 1px solid var(--line); border-radius: 4px; background: var(--panel); cursor: pointer }
+.chip { font: 500 .78rem/1.3 var(--mono); color: var(--addr); background: var(--addr-bg); border: 1px solid transparent; border-radius: 3px; padding: 2px 6px; cursor: pointer; margin: 1px 0; text-align: left; white-space: nowrap }
+.chip:hover { border-color: var(--addr) }
+.chip.bad { color: var(--bad); background: var(--bad-bg); text-decoration: underline wavy; text-underline-offset: 3px }
+.chip.ph { color: var(--fn); background: var(--fn-bg); cursor: default; display: inline-block }
+.lbl { display: block; font-size: .74rem; color: var(--muted); margin-top: 1px; white-space: normal }
+.pad { padding: 16px 12px; display: grid; gap: 14px; align-content: start }
+.pad pre, .insp pre { margin: 0; font: .8rem/1.55 var(--mono); background: var(--panel); border: 1px solid var(--line); border-radius: 4px; padding: 10px; overflow-x: auto }
+.pad figure { margin: 0; display: grid; gap: 6px }
+.pad img { max-width: 100%; height: auto; border: 1px solid var(--line); border-radius: 6px; background: var(--panel); justify-self: start }
+.pad figcaption, .dim { color: var(--muted); font-size: .8rem }
+.stats { display: flex; flex-wrap: wrap; gap: 8px }
+.stats div { background: var(--panel); border: 1px solid var(--line); border-radius: 6px; padding: 8px 12px; font-size: .85rem; color: var(--muted) }
+.stats b { color: var(--ink); font: 700 1.1rem/1 var(--mono); margin-right: 4px }
+.stats .bad b { color: var(--bad) }
+.tree.big .t-item { font-size: .92rem; padding: 9px 10px }
+
+.ih { display: flex; justify-content: flex-end }
+.close { font: 500 .76rem/1 var(--body); padding: 5px 8px; border: 1px solid var(--line); border-radius: 4px; background: var(--panel); cursor: pointer; color: var(--muted) }
+.insp h2 { margin: 0; font: 700 1rem/1.35 var(--body); overflow-wrap: anywhere }
+.isub { margin: 2px 0 0; font: .74rem/1.4 var(--mono); color: var(--muted); overflow-wrap: anywhere }
+.acts { display: flex; flex-wrap: wrap; gap: 6px }
+.go { font: 600 .8rem/1 var(--body); color: var(--addr); background: var(--panel); border: 1px solid var(--addr); border-radius: 4px; padding: 7px 10px; cursor: pointer; justify-self: start }
+dl.kv { margin: 0; display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 5px 12px; font-size: .84rem }
+dl.kv dt { font: 600 .72rem/1.7 var(--mono); color: var(--muted) }
+dl.kv dd { margin: 0; min-width: 0; overflow-wrap: anywhere }
+dl.kv .hit { background: var(--addr-bg); border-radius: 3px }
+.sec { display: grid; gap: 5px }
+.lab { font: 600 .7rem/1 var(--mono); color: var(--muted); letter-spacing: .03em }
+.srcs { display: flex; flex-wrap: wrap; gap: 4px }
+.src { font: 500 .76rem/1.3 var(--mono); color: var(--ink); background: var(--soft); border: 1px solid transparent; border-radius: 3px; padding: 3px 6px; cursor: pointer; text-align: left }
+.src:hover { border-color: var(--line) }
+.src.kid { color: var(--fn); background: var(--fn-bg) }
+.err { color: var(--bad); font-weight: 500; margin: 0 }
+.hint { color: var(--muted); font-size: .85rem; margin: 0 }
+ul.probs { margin: 0; padding: 0; list-style: none; display: grid; gap: 6px; font-size: .84rem }
+ul.probs li { display: grid; gap: 3px; padding: 7px 9px; border-radius: 4px; background: var(--panel); border-left: 3px solid var(--line) }
+ul.probs li.lv-깨짐 { border-color: var(--bad) } ul.probs li.lv-주의 { border-color: var(--warn) }
+.lvl { font: 600 .68rem/1 var(--mono) } .lv-깨짐 .lvl { color: var(--bad) } .lv-주의 .lvl { color: var(--warn) } .lv-알림 .lvl { color: var(--muted) }
+
+@media (max-width: 719px) {
+  .body { grid-template-columns: minmax(0, 1fr) }
+  .files { display: none }
+  .insp { position: fixed; left: 0; right: 0; bottom: 0; height: 62%; z-index: 5; background: var(--panel); border: 0; border-top: 1px solid var(--line); border-radius: 14px 14px 0 0;
+    box-shadow: 0 -14px 36px -16px rgba(0,0,0,.45); padding: 10px max(16px, env(safe-area-inset-right, 0px)) calc(20px + env(safe-area-inset-bottom, 0px)) max(16px, env(safe-area-inset-left, 0px)) }
+  .insp::before { content: ""; justify-self: center; width: 40px; height: 4px; border-radius: 2px; background: var(--line) }
+  .insp.empty { display: none }
+  .tb input { width: 9em }
+  .top .meta { width: 100% }
+}
+
+/* 편집 · 표시 */
+.sheet td, .sheet th { position: relative }
+.sheet td[data-c] { cursor: cell }
+.sheet td.ed { box-shadow: inset 0 0 0 2px var(--addr) }
+.sheet td.ed.sent { box-shadow: inset 0 0 0 2px var(--fn) }
+.sheet td.chg { background: var(--fn-bg) }
+.sheet tr.chg td:first-child { box-shadow: inset 3px 0 0 var(--fn) }
+.nt { background-image: linear-gradient(225deg, var(--fn) 7px, transparent 7px) }
+.mm::after { content: ""; position: absolute; top: 4px; right: 4px; width: 6px; height: 6px; border-radius: 50%; background: var(--addr) }
+.mm.sent::after { background: var(--fn) }
+.sheet tr.del td { opacity: .5; text-decoration: line-through }
+.sheet tr.add td { box-shadow: inset 0 0 0 1px var(--addr); border-style: dashed; color: var(--addr) }
+.sheet th .sb { margin-left: 4px; opacity: .55 }
+.t-item .dot { width: 7px; height: 7px; border-radius: 50%; background: var(--addr); flex: none }
+.t-item .dot.sent { background: var(--fn) } .t-item .dot.chg { background: none; border: 2px solid var(--fn) }
+.edbox { display: grid; gap: 8px; border-top: 1px dashed var(--line); padding-top: 10px }
+.edbox label { font: 600 .7rem/1 var(--mono); color: var(--muted); display: flex; justify-content: space-between; gap: 8px }
+.edbox label em { font-style: normal; font-weight: 400 }
+.edbox textarea, .addrow input { font: .86rem/1.45 var(--body); width: 100%; min-height: 2.4em; padding: 7px 9px; border: 1px solid var(--line); border-radius: 4px; background: var(--panel); color: var(--ink); resize: vertical }
+.edbox textarea[data-ek="val"] { font-family: var(--mono); font-size: .82rem }
+.edbox textarea:disabled { opacity: .6 }
+.edbox .was { font: .78rem/1.4 var(--mono); color: var(--muted); text-decoration: line-through }
+.note-show { background: var(--fn-bg); border-radius: 4px; padding: 7px 9px; font-size: .86rem; white-space: pre-wrap }
+.addrow { display: grid; gap: 5px }
+.addrow div { display: grid; grid-template-columns: 6em minmax(0, 1fr); gap: 6px; align-items: center; font: .74rem/1.2 var(--mono); color: var(--muted) }
+.mini { font: 500 .76rem/1 var(--body); padding: 6px 9px; border: 1px solid var(--line); border-radius: 4px; background: var(--panel); cursor: pointer; justify-self: start }
+.mini.warn { color: var(--bad); border-color: var(--bad) }
+.bar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 8px 0 calc(8px + env(safe-area-inset-bottom, 0px)); border-top: 1px solid var(--line); background: var(--bg) }
+.bar .pend { font: .78rem/1.3 var(--mono); color: var(--muted); min-width: 0; flex: 1 1 14em }
+.bar .pend b { color: var(--addr) }
+.bar input { font: .84rem/1 var(--body); padding: 7px 9px; border: 1px solid var(--line); border-radius: 4px; background: var(--panel); color: var(--ink); width: 9em }
+.bar .send { font: 700 .86rem/1 var(--body); padding: 9px 16px; border-radius: 5px; border: 0; background: var(--ink); color: var(--bg); cursor: pointer }
+.bar .send:disabled { opacity: .4; cursor: default }
+.toast { position: fixed; left: 50%; transform: translateX(-50%); bottom: calc(80px + env(safe-area-inset-bottom, 0px)); z-index: 9; max-width: min(92vw, 520px); background: var(--ink); color: var(--bg); padding: 10px 14px; border-radius: 6px; font-size: .86rem; box-shadow: 0 10px 30px -10px rgba(0,0,0,.5) }
+.toast.err { background: var(--bad); color: #fff }
+@media (max-width: 719px) { .insp { bottom: var(--barh, 0px) } }
+</style>
+
+<div class="app">
+  <header class="top"><h1 id="game"></h1><span class="meta" id="meta"></span><button type="button" class="pbtn" id="pbtn" data-probs></button></header>
+  <div class="navbar" id="nav" role="navigation" aria-label="탐색"></div>
+  <div class="body">
+    <nav class="files tree" id="files" aria-label="파일"></nav>
+    <main class="main" id="main">
+      <div class="tb" id="tb" hidden><input id="q" type="search" placeholder="이 표에서 찾기" aria-label="이 표에서 찾기"><span class="cnt" id="cnt"></span><button type="button" class="finfo" data-finfo>표 정보</button></div>
+      <div id="mv"></div>
+    </main>
+    <aside class="insp empty" id="insp" aria-live="polite" aria-label="검사기"></aside>
+  </div>
+  <div class="bar" id="bar" hidden><span class="pend" id="pend"></span><input id="cmd" list="cmds" placeholder="명령" aria-label="보낼 때 붙일 명령"><datalist id="cmds"><option value="메모대로"><option value="고침 반영"><option value="주석 반영"></datalist><button type="button" class="send" id="send" data-send>보내기</button></div>
+</div>
+<div class="toast" id="toast" role="status" hidden></div>
+
+<script>
+"use strict";
+const D = /*%DATA%*/null;
+const F = D.files, A = D.addrs, PATHS = Object.keys(F), NOTES = D.notes || {}, CHG = D.chg || {};
+const $ = id => document.getElementById(id);
+const esc = s => String(s == null ? "" : s).replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+const short = p => p.split("/").pop();
+
+// ── 소속 · 참조 색인 ─────────────────────────────
+const own = p => (F[p] && F[p].own) || null;
+const longName = p => { const o = own(p); return o && o.r ? o.r + "/" + short(p) : short(p); };
+function chain(p) {
+  const out = [{ p, r: null }];
+  for (let o = own(p), n = 0; o && n < 50; o = own(o.p), n++) { if (o.r) out.unshift({ p: o.p, r: o.r }); out.unshift({ p: o.p, r: null }); }
+  return out;
+}
+const KIDS = {}, REF = {}, PH = {}, BADFROM = {};
+PATHS.forEach(p => { const o = own(p); if (o) (KIDS[o.p] = KIDS[o.p] || []).push(p); });
+A.forEach((a, i) => {
+  if (a.ph) (PH[a.p] = PH[a.p] || []).push(i);
+  else if (a.ok) (REF[a.p] = REF[a.p] || []).push(i);
+  else BADFROM[a.s[0]] = (BADFROM[a.s[0]] || 0) + 1;
+});
+const cellText = c => typeof c === "string" ? c : c.t.map(x => typeof x === "number" ? A[x].raw : x).join("");
+const rowIndex = (p, id) => F[p] && F[p].k === "table" ? F[p].rows.findIndex(r => cellText(r[0]) === id) : -1;
+const nLevel = lv => D.probs.filter(x => x.level === lv).length;
+
+// ── 대상 열쇠 (주소에서 @ 를 뗀 것) ─────────────────────
+//   표 p · 열 p#*.열 · 행 p#id · 칸 p#id.열 · 게임 ""
+const kRow = (p, id) => p + "#" + id, kCell = (p, id, c) => p + "#" + id + "." + c, kCol = (p, c) => p + "#*." + c;
+const pathOfKey = k => k.split("#")[0];
+
+// ── 초안 (db edits/ — 파일마다 문서 하나) ──────────────
+const ED = {};
+const blank = () => ({ cells: {}, add: [], del: [], notes: {}, memos: {}, sent: false, cmd: "" });
+const ed = p => ED[p] || (ED[p] = blank());
+const touched = p => { const e = ED[p]; return !!e && (Object.keys(e.cells).length + e.add.length + e.del.length + Object.keys(e.notes).length + Object.keys(e.memos).length > 0); };
+const noteOf = k => { const e = ED[pathOfKey(k)]; return e && k in e.notes ? e.notes[k] : (NOTES[k] || ""); };
+const noteDraft = k => { const e = ED[pathOfKey(k)]; return !!e && k in e.notes; };
+const memoOf = k => { const e = ED[pathOfKey(k)]; return (e && e.memos[k]) || ""; };
+const sentOf = p => !!(ED[p] && ED[p].sent);
+const cellDraft = (p, id, c) => { const e = ED[p]; const k = id + "." + c; return e && k in e.cells ? e.cells[k] : undefined; };
+const chgCell = (p, id, c) => !!(CHG[p] && (CHG[p].new || CHG[p].rows.includes(id) || CHG[p].cells.includes(id + "." + c)));
+const chgRow = (p, id) => !!(CHG[p] && (CHG[p].new || CHG[p].rows.includes(id)));
+let EDIT = false;
+
+// ── 칸 그리기 ─────────────────────────────────
+function chip(i) {
+  const a = A[i];
+  if (a.ph) return `<span class="chip ph" title="자리표시자 — 함수 입력으로 채워져요">${esc(a.raw)}</span>`;
+  return `<button type="button" class="chip${a.ok ? "" : " bad"}" data-a="${i}" title="${esc(a.ok ? a.p : a.err)}">${esc(a.raw)}</button>` + (a.ok && a.lb ? `<span class="lbl">${esc(a.lb)}</span>` : "");
+}
+const cellHtml = c => typeof c === "string" ? esc(c) : c.t.map(x => typeof x === "number" ? chip(x) : esc(x)).join("");
+const marks = k => (noteOf(k) ? " nt" : "") + (memoOf(k) ? " mm" + (sentOf(pathOfKey(k)) ? " sent" : "") : "");
+
+// ── 방문 기록 (← →) — 위치 표시줄(소속)과 따로 ─────────
+const FIRST = PATHS.find(p => F[p].k === "table" && !own(p)) || null;
+let H = [{ p: FIRST, hl: null, insp: null }], HI = 0;
+let VIEW = { p: undefined, q: "", sort: null, lim: 300 };
+const cur = () => H[HI];
+function go(s) { H = H.slice(0, HI + 1); H.push(s); if (H.length > 200) H.shift(); HI = H.length - 1; draw(); }
+function back() { if (HI > 0) { HI--; draw(); } }
+function fwd() { if (HI < H.length - 1) { HI++; draw(); } }
+function up() { const c = cur(); if (!c.p) return; const o = own(c.p); go(o ? { p: o.p, hl: o.r, insp: null } : { p: null, hl: null, insp: null }); }
+
+// ── 머리 · 탐색 막대 · 파일 나무 ─────────────────────
+function drawTop() {
+  $("game").textContent = D.game;
+  $("meta").textContent = `판본 ${D.stamp} · ${D.made} · 파일 ${PATHS.length} · 주소 ${A.length}`;
+  const b = nLevel("깨짐"), w = nLevel("주의"), pb = $("pbtn");
+  pb.textContent = b || w ? `깨짐 ${b} · 주의 ${w}` : "점검 깨끗";
+  pb.classList.toggle("bad", b > 0);
+}
+function crumbs(p) {
+  if (!p) return `<b>파일</b>`;
+  const c = chain(p);
+  return `<button type="button" data-go="">파일</button>` + c.map((x, i) => `<span class="sep">›</span>` +
+    (i === c.length - 1 ? `<b>${esc(short(x.p))}</b>` : `<button type="button" data-go="${esc(x.p)}" data-hl="${esc(x.r || "")}">${esc(x.r || short(x.p))}</button>`)).join("");
+}
+function drawNav() {
+  const c = cur();
+  $("nav").innerHTML = `<button type="button" class="nb" data-nav="back" aria-label="뒤로 (Alt+←)" title="뒤로 (Alt+←)" ${HI > 0 ? "" : "disabled"}>←</button>` +
+    `<button type="button" class="nb" data-nav="fwd" aria-label="앞으로 (Alt+→)" title="앞으로 (Alt+→)" ${HI < H.length - 1 ? "" : "disabled"}>→</button>` +
+    `<button type="button" class="nb up" data-nav="up" title="소속 부모로 (Alt+↑)" ${c.p ? "" : "disabled"}>↑ 위로</button><div class="where" aria-label="소속 경로">${crumbs(c.p)}</div>`;
+}
+const KIND = { json: "JSON", image: "그림" };
+function treeHtml(curP) {
+  const tops = PATHS.filter(p => !own(p)), top = p => p.includes("/") ? p.split("/")[0] + "/" : "";
+  const dot = p => touched(p) ? `<span class="dot${sentOf(p) ? " sent" : ""}" title="${sentOf(p) ? "보낸 초안" : "안 보낸 초안"}"></span>` : CHG[p] ? `<span class="dot chg" title="지난 발행 뒤 바뀜"></span>` : "";
+  const item = (p, d) => `<button type="button" class="t-item${p === curP ? " on" : ""}" style="padding-left:${8 + d * 14}px" data-go="${esc(p)}"><span>${d && own(p).r ? `<small>${esc(own(p).r)} ›</small> ` : ""}${esc(short(p))}${KIND[F[p].k] ? `<span class="kd">${KIND[F[p].k]}</span>` : ""}</span>${BADFROM[p] ? `<span class="badge" title="깨진 주소">${BADFROM[p]}</span>` : dot(p)}</button>` +
+    (KIDS[p] || []).map(k => item(k, d + 1)).join("");
+  return [...new Set(tops.map(top))].map(g => (g ? `<div class="grp">${esc(g)}</div>` : "") + tops.filter(p => top(p) === g).map(p => item(p, 0)).join("")).join("");
+}
+
+// ── 메인: 표 하나 (또는 JSON · 그림 · 파일 목록) ─────────
+function tableHtml(p, hl) {
+  const f = F[p], q = VIEW.q.toLowerCase(), e = ED[p];
+  let idx = f.rows.map((_, i) => i);
+  if (q) idx = idx.filter(i => f.rows[i].some(c => cellText(c).toLowerCase().includes(q) || (typeof c !== "string" && c.t.some(x => typeof x === "number" && (A[x].lb || "").toLowerCase().includes(q)))));
+  if (VIEW.sort) {
+    const [k, d] = VIEW.sort, num = s => s !== "" && !isNaN(+s);
+    idx.sort((a, b) => { const x = cellText(f.rows[a][k]), y = cellText(f.rows[b][k]); return (num(x) && num(y) ? x - y : x.localeCompare(y, "ko")) * d; });
+  }
+  const at = hl ? idx.findIndex(i => cellText(f.rows[i][0]) === hl) : -1;
+  if (at >= VIEW.lim) VIEW.lim = at + 50;
+  const shown = idx.slice(0, VIEW.lim), longc = f.cols.map((_, j) => f.rows.some(r => cellText(r[j]).length > 40));
+  const adds = e ? e.add : [];
+  $("cnt").textContent = `${idx.length}${q ? " / " + f.rows.length : ""}행` + (adds.length ? ` + 새 ${adds.length}` : "");
+  const sent = sentOf(p) ? " sent" : "";
+  const head = `<thead><tr>${f.cols.map((c, j) => `<th scope="col" class="${marks(kCol(p, c)).trim()}"><button type="button" data-col="${j}" title="열 보기">${esc(c)}</button><button type="button" class="sb" data-sort="${j}" aria-label="${esc(c)} 정렬">${VIEW.sort && VIEW.sort[0] === j ? (VIEW.sort[1] > 0 ? "▲" : "▼") : "↕"}</button></th>`).join("")}</tr></thead>`;
+  const body = shown.map(i => { const r = f.rows[i], id = cellText(r[0]), del = e && e.del.includes(id);
+    return `<tr class="${hl && id === hl ? "hit" : ""}${del ? " del" : ""}${chgRow(p, id) ? " chg" : ""}">` + r.map((c, j) => {
+      if (j === 0) return `<td class="${marks(kRow(p, id)).trim()}"><button type="button" class="rid" data-row="${i}" title="이 행 펼치기">${esc(id) || "(빈 id)"}</button></td>`;
+      const col = f.cols[j], dv = cellDraft(p, id, col);
+      return `<td data-ri="${i}" data-c="${j}" class="${longc[j] ? "long" : ""}${dv !== undefined ? " ed" + sent : ""}${chgCell(p, id, col) ? " chg" : ""}${marks(kCell(p, id, col))}">${dv !== undefined ? esc(dv) : cellHtml(c)}</td>`; }).join("") + "</tr>"; }).join("");
+  const addRows = adds.map(a => `<tr class="add">${f.cols.map(c => `<td>${esc(a[c] || "")}</td>`).join("")}</tr>`).join("");
+  if (!f.rows.length && !adds.length) return `<div class="pad"><p class="hint">행이 없어요. 머리: ${esc(f.cols.join(", "))}</p>${EDIT ? `<button type="button" class="go" data-finfo>행 더하기 ↗</button>` : ""}</div>`;
+  return `<table class="sheet">${head}<tbody>${body}${addRows}</tbody></table>` + (idx.length > shown.length ? `<button type="button" class="more" data-more>${idx.length - shown.length}행 더 보기</button>` : "");
+}
+function rootHtml() {
+  const k = t => PATHS.filter(p => F[p].k === t).length, b = nLevel("깨짐");
+  return `<div class="pad"><div class="stats"><div><b>${k("table")}</b>표</div><div><b>${k("json")}</b>JSON</div><div><b>${k("image")}</b>그림</div><div><b>${A.length}</b>주소</div><div class="${b ? "bad" : ""}"><b>${b}</b>깨짐</div></div>` +
+    `<div class="tree big">${treeHtml(null) || `<p class="hint">실린 파일이 없어요.</p>`}</div>${D.probs.length ? `<button type="button" class="go" data-probs>점검 결과 보기 ↗</button>` : ""}` +
+    (EDIT ? `<div class="edbox"><label for="gmemo">게임 전체 메모 — Claude 에게 <em>새 표 · 큰 틀 요청</em></label><textarea id="gmemo" data-ek="memo" data-key="" rows="3" placeholder="예: 상점 표를 새로 만들어 줘. 장비를 파는 곳.">${esc(memoOf(""))}</textarea></div>` : "") + `</div>`;
+}
+function drawMain(scroll) {
+  const c = cur(), p = c.p, f = p && F[p], mv = $("mv");
+  if (p !== VIEW.p) VIEW = { p, q: "", sort: null, lim: 300 };
+  $("tb").hidden = !(f && f.k === "table");
+  if (!f) mv.innerHTML = rootHtml();
+  else if (f.k === "table") { if ($("q").value !== VIEW.q) $("q").value = VIEW.q; mv.innerHTML = tableHtml(p, c.hl); }
+  else if (f.k === "json") mv.innerHTML = `<div class="pad">${f.err ? `<p class="err">JSON 을 읽지 못했어요: ${esc(f.err)}</p>` : `<pre>${esc(JSON.stringify(f.data, null, 2))}</pre>`}${refsHtml(p, null)}</div>`;
+  else mv.innerHTML = `<div class="pad"><figure><img src="${esc(f.src)}" alt="${esc(p)}"><figcaption>${esc(p)} · ${Math.round(f.size / 1024)}KB</figcaption></figure>${refsHtml(p, null)}</div>`;
+  if (scroll) { const hit = mv.querySelector("tr.hit"); if (hit) hit.scrollIntoView({ block: "center" }); else $("main").scrollTop = 0; }
+}
+
+// ── 검사기 ──────────────────────────────────
+const head = (t, sub) => `<div><h2>${esc(t)}</h2><p class="isub">${esc(sub)}</p></div>`;
+const goBtn = (p, r) => `<div class="acts"><button type="button" class="go" data-go="${esc(p)}" data-hl="${esc(r || "")}">${F[p] && F[p].k === "table" ? "이 표로 가기" : "여기로 가기"} ↗</button></div>`;
+const srcBtn = s => `<button type="button" class="src" data-sp="${esc(s[0])}" data-sr="${esc(s[1])}" data-sc="${esc(s[2] || "")}">${esc(longName(s[0]) + "#" + s[1] + (s[2] ? "." + s[2] : ""))}</button>`;
+function listSec(title, items, none) {
+  if (!items.length) return none ? `<div class="sec"><div class="lab">${title}</div><span class="dim">${none}</span></div>` : "";
+  return `<div class="sec"><div class="lab">${title} ${items.length}</div><div class="srcs">${items.slice(0, 60).join("")}${items.length > 60 ? `<span class="dim">… ${items.length - 60}개 더</span>` : ""}</div></div>`;
+}
+const refsHtml = (p, rid) => listSec("가리키는 곳", (REF[p] || []).filter(i => !rid || A[i].r === rid).map(i => srcBtn(A[i].s)), "없음");
+const phHtml = p => listSec("자리표시자로 쓰는 곳", (PH[p] || []).map(i => srcBtn(A[i].s)));
+const kidsHtml = (p, rid) => listSec("딸린 파일 (소속)", (KIDS[p] || []).filter(x => (own(x).r || null) === (rid || null)).map(x => `<button type="button" class="src kid" data-go="${esc(x)}">${esc(short(x))}</button>`));
+// 편집 칸: 값(칸만) · 메모 · 주석. 읽기 전용이면 남은 주석만 보인다.
+function edbox(k, o) {
+  o = o || {};
+  const p = pathOfKey(k), n = noteOf(k);
+  if (!EDIT) return n ? `<div class="sec"><div class="lab">주석</div><div class="note-show">${esc(n)}</div></div>` : "";
+  let h = `<div class="edbox">`;
+  if (o.val) {
+    const [id, col, orig] = o.val, dv = cellDraft(p, id, col);
+    h += o.isId ? `<label>값 <em>id 는 메모로 「이름 바꾸기」</em></label><textarea disabled rows="1">${esc(orig)}</textarea>`
+      : `<label for="ev">값 고치기 ${dv !== undefined ? `<em class="was">${esc(orig)}</em>` : ""}</label><textarea id="ev" data-ek="val" data-key="${esc(k)}" data-cell="${esc(id + "." + col)}" data-orig="${esc(orig)}" rows="2">${esc(dv !== undefined ? dv : orig)}</textarea>`;
+  }
+  h += `<label for="em">메모 — Claude 에게 한 번 <em>${sentOf(p) && memoOf(k) ? "보냄" : ""}</em></label><textarea id="em" data-ek="memo" data-key="${esc(k)}" rows="2" placeholder="예: 레벨 대비 이 값을 맞춰 줘">${esc(memoOf(k))}</textarea>`;
+  h += `<label for="en">주석 — 남는 설명 <em>${noteDraft(k) ? "고침 · 안 반영" : n ? "주석.csv" : ""}</em></label><textarea id="en" data-ek="note" data-key="${esc(k)}" rows="2" placeholder="예: 보스전 기준 수치">${esc(n)}</textarea>`;
+  if (o.row) { const del = (ED[p] && ED[p].del.includes(o.row)); h += `<button type="button" class="mini${del ? "" : " warn"}" data-delrow="${esc(o.row)}">${del ? "빼기 취소" : "이 행 빼기"}</button>`; }
+  if (o.add) {
+    const f = F[p], adds = (ED[p] && ED[p].add) || [];
+    h += `<div class="addrow"><span class="lab">행 더하기</span>${f.cols.map((c, j) => `<div><span>${esc(c)}${j ? "" : " *"}</span><input data-addf="${esc(c)}" aria-label="새 행 ${esc(c)}"></div>`).join("")}<button type="button" class="mini" data-addrow>더하기</button>` +
+      adds.map((a, i) => `<div><span>새 행</span><span>${esc(a[f.cols[0]])} <button type="button" class="mini" data-unadd="${i}">빼기</button></span></div>`).join("") + `</div>`;
+  }
+  return h + `</div>`;
+}
+function rowHtml(p, ri, col) {
+  const f = F[p], r = f.rows[ri]; if (!r) return `<p class="err">행이 없어요</p>`;
+  const id = cellText(r[0]), lb = cellText(r[f.li]);
+  return head(id + (lb && lb !== id ? " · " + lb : ""), p + (col ? " · " + col + " 칸" : "")) + goBtn(p, id) +
+    `<dl class="kv">${f.cols.map((c, j) => { const dv = j ? cellDraft(p, id, c) : undefined;
+      return `<dt${c === col ? ' class="hit"' : ""}>${esc(c)}</dt><dd${c === col ? ' class="hit"' : ""}>${dv !== undefined ? `<span class="was">${esc(cellText(r[j]))}</span> → ${esc(dv)}` : cellHtml(r[j]) || '<span class="dim">—</span>'}</dd>`; }).join("")}</dl>` +
+    (col ? edbox(kCell(p, id, col), { val: [id, col, cellText(r[f.cols.indexOf(col)])], isId: f.cols.indexOf(col) === 0 }) + `<div class="lab">행 · ${esc(id)}</div>` : "") +
+    edbox(kRow(p, id), { row: id }) + refsHtml(p, id) + kidsHtml(p, id);
+}
+function colHtml(p, j) {
+  const f = F[p], c = f.cols[j], vals = f.rows.map(r => cellText(r[j])), filled = vals.filter(v => v !== "");
+  const nums = filled.filter(v => !isNaN(+v)).map(Number);
+  const st = nums.length === filled.length && nums.length ? `숫자 · 최소 ${Math.min(...nums)} · 최대 ${Math.max(...nums)}` : `서로 다른 값 ${new Set(filled).size}`;
+  return head(c + " 열", `${p} · 채운 칸 ${filled.length}/${vals.length} · ${st}`) +
+    `<div class="acts"><button type="button" class="mini" data-sort="${j}">정렬 ↕</button></div>` + edbox(kCol(p, c));
+}
+function fileHtml(p) {
+  const f = F[p], o = own(p);
+  const info = f.k === "table" ? `${f.rows.length}행 · ${f.cols.length}열` : f.k === "json" ? "JSON" : `그림 · ${Math.round(f.size / 1024)}KB`;
+  return head(longName(p), p + " · " + info + (o ? " · 소속 " + short(o.p) + (o.r ? "#" + o.r : "") : "")) + goBtn(p) +
+    (f.k === "image" ? `<img src="${esc(f.src)}" alt="${esc(p)}" style="max-width:100%;border-radius:6px;border:1px solid var(--line)">` : "") +
+    edbox(p, { add: f.k === "table" }) + refsHtml(p, null) + phHtml(p) + kidsHtml(p, null);
+}
+function probsHtml() {
+  const P = D.probs;
+  return head("점검", `깨짐 ${nLevel("깨짐")} · 주의 ${nLevel("주의")} · 알림 ${nLevel("알림")} · 순환 ${D.cycles.length}`) +
+    (P.length ? `<ul class="probs">${P.slice(0, 200).map(x => `<li class="lv-${esc(x.level)}"><span class="lvl">${esc(x.level)}</span><span>${esc(x.msg)}</span>${x.at ? `<span>${srcBtn(x.at)}</span>` : ""}</li>`).join("")}</ul>` : `<p class="hint">걸린 것이 없어요.</p>`) +
+    (D.cycles.length ? `<div class="sec"><div class="lab">순환 (참조라 괜찮아요 — 한 단계씩만 펼쳐요)</div>${D.cycles.map(c => `<div class="dim">${esc(c.map(x => x.split("#")[1]).join(" → "))}</div>`).join("")}</div>` : "");
+}
+function drawInsp() {
+  const s = cur().insp, el = $("insp");
+  el.classList.toggle("empty", !s);
+  if (!s) { el.innerHTML = `<p class="hint">주소 칩을 누르면 여기서 펼쳐요. 표는 그대로 있어요.<br>칸 · id · 열 머리를 누르면 그곳을${EDIT ? " 고치거나 메모 · 주석을 달아요" : " 봐요"}. ← → 로 지나온 길을 되짚어요.</p>`; return; }
+  let h = "";
+  if (s.k === "probs") h = probsHtml();
+  else if (s.k === "row") h = rowHtml(s.p, s.ri, s.c);
+  else if (s.k === "col") h = colHtml(s.p, s.j);
+  else if (s.k === "file") h = fileHtml(s.p);
+  else {
+    const a = A[s.i];
+    if (!a.ok) h = head(a.raw, "깨진 주소") + `<p class="err">${esc(a.err)}</p>` + `<div class="sec"><div class="lab">놓인 곳</div><div class="srcs">${srcBtn(a.s)}</div></div>`;
+    else if (a.k === "row" || a.k === "cell") h = rowHtml(a.p, rowIndex(a.p, a.r), a.c);
+    else if (a.k === "col") h = colHtml(a.p, F[a.p].cols.indexOf(a.c));
+    else if (a.k === "json") h = head(a.raw, a.p + " · JSON") + goBtn(a.p) + `<pre>${esc(JSON.stringify(a.v, null, 2))}</pre>` + refsHtml(a.p, null);
+    else h = fileHtml(a.p);
+  }
+  el.innerHTML = `<div class="ih"><button type="button" class="close" data-close>닫기</button></div>` + h;
+  el.scrollTop = 0;
+}
+
+function draw() { drawNav(); $("files").innerHTML = treeHtml(cur().p); drawMain(true); drawInsp(); drawBar(); }
+
+// ── 저장 · 보내기 ─────────────────────────────
+let db = null, cm = null;
+const fnv = s => { let a = 0x811c9dc5, b = 0x01000193 ^ 0x5bd1e995; for (const ch of new TextEncoder().encode(s)) { a = Math.imul(a ^ ch, 16777619) >>> 0; b = Math.imul(b ^ ch, 2246822519) >>> 0; } return a.toString(16).padStart(8, "0") + b.toString(16).padStart(8, "0"); };
+const docId = p => "edits/" + fnv(D.game + "\u0000" + p);
+const TM = {}, PEND = {};
+function queueSave(p) { clearTimeout(TM[p]); TM[p] = setTimeout(() => saveNow(p), 700); }
+function saveNow(p) {
+  clearTimeout(TM[p]);
+  if (!db) return Promise.resolve();
+  const job = (PEND[p] || Promise.resolve()).then(async () => {
+    const ref = db.doc(docId(p));
+    if (!touched(p)) { await ref.delete(); return; }
+    const e = ED[p];
+    await ref.set({ game: D.game, path: p, base: (p && F[p] && F[p].base) || "", sent: !!e.sent, cmd: e.cmd || "", t: Date.now(),
+      state: JSON.stringify({ cells: e.cells, add: e.add, del: e.del, notes: e.notes, memos: e.memos }) });
+  }).catch(err => toast("저장하지 못했어요: " + ((err && err.code) || "알 수 없음"), true));
+  PEND[p] = job; return job;
+}
+// 글자 입력은 0.25초 모아 다시 그리고, 단추(행 더하기 · 빼기)는 바로 그린다.
+function changed(p, now) {
+  if (ED[p]) ED[p].sent = false; queueSave(p); clearTimeout(TM._d);
+  const redraw = () => { $("files").innerHTML = treeHtml(cur().p); drawMain(false); drawBar(); };
+  if (now) redraw(); else TM._d = setTimeout(redraw, 250);
+}
+function counts(ps) {
+  let c = 0, m = 0, n = 0, r = 0;
+  ps.forEach(p => { const e = ED[p]; c += Object.keys(e.cells).length; r += e.add.length + e.del.length; m += Object.values(e.memos).filter(x => x.trim()).length; n += Object.keys(e.notes).length; });
+  return { c, m, n, r };
+}
+function guessCmd(ps) { const k = counts(ps); return k.m ? "메모대로" : k.c || k.r ? "고침 반영" : "주석 반영"; }
+function drawBar() {
+  const bar = $("bar"); bar.hidden = !EDIT;
+  if (!EDIT) return;
+  const un = Object.keys(ED).filter(p => touched(p) && !ED[p].sent), sent = Object.keys(ED).filter(p => touched(p) && ED[p].sent);
+  const k = counts(un);
+  $("pend").innerHTML = un.length ? `안 보낸 것 <b>${un.length}</b>개 파일 · 고침 ${k.c} · 행 ${k.r} · 메모 ${k.m} · 주석 ${k.n}` : sent.length ? `보낸 것 ${sent.length}개 파일 — Claude 가 받으면 사라져요` : "고친 것이 없어요";
+  $("send").disabled = !un.length;
+  if (document.activeElement !== $("cmd") && !$("cmd").dataset.touched) $("cmd").value = un.length ? guessCmd(un) : "";
+  document.documentElement.style.setProperty("--barh", bar.offsetHeight + "px");
+}
+function summary(p) {
+  const e = ED[p], bits = [];
+  const cs = Object.entries(e.cells); if (cs.length) bits.push("고침 " + cs.slice(0, 6).map(([k, v]) => `${k}=${String(v).slice(0, 30)}`).join(", ") + (cs.length > 6 ? ` 외 ${cs.length - 6}` : ""));
+  if (e.add.length) bits.push("행 더함 " + e.add.map(a => Object.values(a)[0]).join(", "));
+  if (e.del.length) bits.push("행 뺌 " + e.del.join(", "));
+  Object.entries(e.memos).forEach(([k, v]) => { if (v.trim()) bits.push(`메모 @${k || "(게임)"}: ${v.trim().slice(0, 120)}`); });
+  const ns = Object.keys(e.notes); if (ns.length) bits.push("주석 " + ns.length + "개");
+  return `[${p || "게임 전체"}] ` + bits.join(" / ");
+}
+let sending = false;
+async function send() {
+  if (sending) return;
+  const ps = Object.keys(ED).filter(p => touched(p) && !ED[p].sent);
+  if (!ps.length) { toast("새로 보낼 것이 없어요", true); return; }
+  sending = true; $("send").disabled = true; $("send").textContent = "보내는 중…";
+  const cmd = $("cmd").value.trim() || guessCmd(ps);
+  ps.forEach(p => { ED[p].sent = true; ED[p].cmd = cmd; });
+  await Promise.all(ps.map(saveNow));
+  let pinged = false, err = "";
+  if (cm) {
+    const enc = new TextEncoder();
+    let text = `[수도노트 보내기] 명령: ${cmd}\n${D.game} · 판본 ${D.stamp}\n파일: ${ps.map(p => p || "(게임 전체)").join(", ")}\n※ 전체 내용은 db edits/ 에 있음 — 받기.py\n\n--- 내용 ---`;
+    for (const p of ps) { const line = "\n" + summary(p); if (enc.encode(text + line).length > 3800) { text += "\n(이하 생략)"; break; } text += line; }
+    try { await cm.sendToClaude({ anchor: await cm.anchorFor($("send")), text }); pinged = true; } catch (e) { err = (e && e.code) || ""; }
+  }
+  sending = false; $("send").textContent = "보내기"; $("cmd").dataset.touched = "";
+  toast(pinged ? "보냈어요. Claude 가 받아서 반영해요" : err === "consent_required" ? "저장은 됐어요. 알림을 보내려면 댓글 권한을 허락해 주세요" : "저장은 됐어요. 알림은 못 보냈어요 — Claude Code 에 「받기」 라고 쳐 주세요", !pinged);
+  draw();
+}
+let TT = null;
+function toast(msg, err) { const t = $("toast"); t.textContent = msg; t.className = "toast" + (err ? " err" : ""); t.hidden = false; clearTimeout(TT); TT = setTimeout(() => { t.hidden = true; }, 4500); }
+
+const CL = window.claude && window.claude.use ? window.claude : { use: async () => null };   // 아티팩트 밖(파일로 열기)에서는 읽기 전용
+CL.use("db").then(async d => {
+  db = d || null;
+  if (!db) return;
+  try {
+    const q = await db.collection("edits").get();
+    let stale = 0;
+    q.docs.forEach(doc => {
+      const v = doc.data(); if (!v || v.game !== D.game) return;
+      const p = v.path || ""; if (p && !F[p]) return;
+      let st; try { st = JSON.parse(v.state); } catch (e) { return; }
+      const e = Object.assign(blank(), st, { sent: !!v.sent, cmd: v.cmd || "" });
+      if (p && F[p].k === "table" && v.base !== F[p].base && (Object.keys(e.cells).length || e.add.length || e.del.length)) {
+        stale += Object.keys(e.cells).length + e.add.length + e.del.length; e.cells = {}; e.add = []; e.del = []; ED[p] = e; queueSave(p);
+      } else ED[p] = e;
+    });
+    EDIT = true; draw();
+    if (stale) toast(`표가 그사이 바뀌어 옛 고침 ${stale}개를 버렸어요(메모 · 주석은 남겼어요)`, true);
+  } catch (e) { toast("초안을 불러오지 못했어요: " + ((e && e.code) || "알 수 없음"), true); }
+});
+CL.use("comments").then(c => { cm = c || null; });
+
+// ── 입력 ─────────────────────────────────────
+document.addEventListener("input", e => {
+  const t = e.target;
+  if (t.id === "q") { VIEW.q = t.value.trim(); VIEW.lim = 300; drawMain(false); return; }
+  if (t.id === "cmd") { t.dataset.touched = "1"; return; }
+  const k = t.dataset && t.dataset.ek; if (!k || !EDIT) return;
+  const key = t.dataset.key, p = pathOfKey(key), en = ed(p);
+  if (k === "val") { const cell = t.dataset.cell; if (t.value === t.dataset.orig) delete en.cells[cell]; else en.cells[cell] = t.value; }
+  else if (k === "memo") { if (t.value.trim()) en.memos[key] = t.value; else delete en.memos[key]; }
+  else if (k === "note") { if (t.value.trim() === (NOTES[key] || "")) delete en.notes[key]; else en.notes[key] = t.value.trim(); }
+  changed(p);
+});
+document.addEventListener("click", e => {
+  const b = e.target.closest("button");
+  const c = cur();
+  if (!b) {                                             // 칸 누르기 → 그 칸
+    const td = e.target.closest("td[data-c]");
+    if (td && c.p && F[c.p] && F[c.p].k === "table") go({ p: c.p, hl: c.hl, insp: { k: "row", p: c.p, ri: +td.dataset.ri, c: F[c.p].cols[+td.dataset.c] } });
+    return;
+  }
+  if (b.disabled) return;
+  const d = b.dataset;
+  if (d.nav === "back") back();
+  else if (d.nav === "fwd") fwd();
+  else if (d.nav === "up") up();
+  else if (d.go != null) go({ p: d.go || null, hl: d.hl || null, insp: null });
+  else if (d.a != null) go({ p: c.p, hl: c.hl, insp: { k: "a", i: +d.a } });
+  else if (d.sp != null) { const ri = rowIndex(d.sp, d.sr); if (ri >= 0) go({ p: c.p, hl: c.hl, insp: { k: "row", p: d.sp, ri, c: d.sc || null } }); }
+  else if (d.row != null) go({ p: c.p, hl: c.hl, insp: { k: "row", p: c.p, ri: +d.row } });
+  else if (d.col != null) go({ p: c.p, hl: c.hl, insp: { k: "col", p: c.p, j: +d.col } });
+  else if (d.sort != null) { const k = +d.sort; VIEW.sort = VIEW.sort && VIEW.sort[0] === k ? (VIEW.sort[1] > 0 ? [k, -1] : null) : [k, 1]; drawMain(false); }
+  else if ("more" in d) { VIEW.lim += 300; drawMain(false); }
+  else if ("close" in d) { c.insp = null; drawInsp(); }
+  else if ("probs" in d) go({ p: c.p, hl: c.hl, insp: { k: "probs" } });
+  else if ("finfo" in d) go({ p: c.p, hl: c.hl, insp: { k: "file", p: c.p } });
+  else if ("send" in d) send();
+  else if (d.delrow != null && EDIT) { const p = c.insp && (c.insp.p || (A[c.insp.i] || {}).p), en = ed(p); const i = en.del.indexOf(d.delrow); if (i < 0) en.del.push(d.delrow); else en.del.splice(i, 1); changed(p, true); drawInsp(); }
+  else if ("addrow" in d && EDIT) {
+    const p = c.insp.p || (A[c.insp.i] || {}).p, f = F[p], row = {};
+    document.querySelectorAll("#insp [data-addf]").forEach(x => { row[x.dataset.addf] = x.value.trim(); });
+    const id = row[f.cols[0]];
+    if (!id) { toast(`「${f.cols[0]}」(id)을 적어 주세요`, true); return; }
+    if (/[.#\s/]/.test(id)) { toast("id 에는 빈칸 · 점 · # · / 를 쓰지 않아요", true); return; }
+    if (rowIndex(p, id) >= 0 || ed(p).add.some(a => a[f.cols[0]] === id)) { toast(`「${id}」 행이 이미 있어요`, true); return; }
+    ed(p).add.push(row); changed(p, true); drawInsp();
+  }
+  else if (d.unadd != null && EDIT) { const p = c.insp.p || (A[c.insp.i] || {}).p; ed(p).add.splice(+d.unadd, 1); changed(p, true); drawInsp(); }
+});
+document.addEventListener("keydown", e => {
+  if (!e.altKey) return;
+  if (e.key === "ArrowLeft") { e.preventDefault(); back(); }
+  else if (e.key === "ArrowRight") { e.preventDefault(); fwd(); }
+  else if (e.key === "ArrowUp") { e.preventDefault(); up(); }
+});
+window.addEventListener("resize", () => { if (EDIT) document.documentElement.style.setProperty("--barh", $("bar").offsetHeight + "px"); });
+drawTop(); draw();
+</script>
