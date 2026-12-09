@@ -93,6 +93,10 @@ const ok = (name, cond, detail) => { if (cond) pass++; else { fail++; console.lo
     ok("폰: 검사기 처음엔 숨김", await p.evaluate(() => getComputedStyle(document.getElementById("insp")).display === "none"));
     await p.evaluate(() => document.querySelector('[data-nav="up"]').click());
     await p.evaluate(() => [...document.querySelectorAll("#mv .t-item")].find(e => e.textContent.includes("인물.csv")).click());
+    ok("폰: 표 머리 sticky · 첫 행을 가리지 않음", await p.evaluate(() => {
+      const th = document.querySelector(".sheet th"), tr = document.querySelector(".sheet tbody tr");
+      return getComputedStyle(th).position === "sticky" && th.getBoundingClientRect().bottom <= tr.getBoundingClientRect().top + 1;
+    }));
     await p.evaluate(() => document.querySelector(".sheet .chip").click());
     ok("폰: 칩 → 아래 시트", await p.evaluate(() => { const s = getComputedStyle(document.getElementById("insp")); return s.display !== "none" && s.position === "fixed"; }));
     await p.evaluate(() => document.querySelector("#insp .close").click());

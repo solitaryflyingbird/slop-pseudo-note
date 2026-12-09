@@ -130,7 +130,7 @@ ul.probs li.lv-깨짐 { border-color: var(--bad) } ul.probs li.lv-주의 { borde
 }
 
 /* 편집 · 표시 */
-.sheet td, .sheet th { position: relative }
+.sheet td { position: relative }   /* th 는 sticky 그대로 — sticky 도 표시(::after)의 기준이 된다 */
 .sheet td[data-c] { cursor: cell }
 .sheet td.ed { box-shadow: inset 0 0 0 2px var(--addr) }
 .sheet td.ed.sent { box-shadow: inset 0 0 0 2px var(--fn) }
