@@ -68,7 +68,9 @@ def load(root):
         raise SystemExit("게임 폴더가 없어요: %s" % root)
     files, other = {}, []
     for dp, dns, fns in os.walk(root):
-        dns[:] = sorted(d for d in dns if nfc(d) not in RESERVED and not d.startswith("."))
+        # 안에 .git 이 든 폴더는 딴 저장소(예: 게임 폴더에 받아 둔 슬롭라이터)라 게임 자료가 아니다 (2026-12-10)
+        dns[:] = sorted(d for d in dns if nfc(d) not in RESERVED and not d.startswith(".")
+                        and not os.path.exists(os.path.join(dp, d, ".git")))
         rel = os.path.relpath(dp, root)
         rel = "" if rel == "." else nfc(rel.replace(os.sep, "/"))
         for fn in sorted(fns, key=nfc):

@@ -43,6 +43,8 @@ def make(root):
     open(os.path.join(root, "메모.txt"), "w").write("메모")
     os.makedirs(os.path.join(root, "쓰레기통"), exist_ok=True)
     w("쓰레기통/버린.csv", [["id"], ["x"]])
+    w("딴저장소/표.csv", [["id"], ["x"]])                       # 안에 .git 이 든 폴더 — 싣지 않는다
+    os.makedirs(os.path.join(root, "딴저장소", ".git"), exist_ok=True)
 
 
 ok = bad = 0
@@ -72,6 +74,7 @@ def main():
         g = A.load(G)
         F = g["files"]
         check("쓰레기통 · 탐색기는 안 싣는다", not any(p.startswith("쓰레기통") for p in F))
+        check("딴 저장소(.git 든 폴더)는 안 싣는다", not any(p.startswith("딴저장소") for p in list(F) + g["other"]))
         check("NFD 파일 이름 → NFC", "상태/한글.csv" in F, list(F))
         check("txt 는 other", "메모.txt" in g["other"])
         check("cp949 읽기", F["상태/옛표.csv"]["enc"] == "cp949" and F["상태/옛표.csv"]["rows"][0] == ["가", "나"])
